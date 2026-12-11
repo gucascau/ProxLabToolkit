@@ -8,7 +8,7 @@ Description: Consensus differential-enrichment analysis for proximity-labelling 
     normalised matrix with detection-limit-aware imputation, combines them with a correlation-corrected Fisher
     statistic so that error rates stay calibrated, and fuses intensity and spectral-count evidence into a
     per-protein score.
-License: file LICENSE
+License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.3)
 Imports: stats, utils, dplyr, purrr, tidyr, tibble, data.table, readr, limma, DEqMS, ROTS, proDA, DEP, MSstats,

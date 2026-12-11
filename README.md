@@ -185,3 +185,7 @@ WT1/scripts/ProxLabToolkit/
   example_R467W_vs_Mock.R     # demo: runs the full toolkit for the one comparison we already validated, for side-by-side comparison against the existing Rmd's output
   PLAN.md                     # this file
 ```
+
+## License
+
+ProxLabToolkit is released under the MIT License; see [LICENSE.md](LICENSE.md).
