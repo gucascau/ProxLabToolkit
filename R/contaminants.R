@@ -8,9 +8,15 @@ library(dplyr)
   "PRSS1", "PRSS2", "ALB"
 )
 
+#' Read a contaminant gene list
+#'
 #' Load a contaminant list from a user-supplied CSV/TSV (one gene symbol per
 #' row, in `gene_col`). Falls back to a small built-in placeholder list if
 #' `path` is NULL.
+#'
+#' @param path CSV or TSV file with one gene symbol per row, or `NULL` for a small built-in placeholder list.
+#' @param gene_col Column holding the gene symbols.
+#' @return A character vector of upper-case gene symbols.
 load_contaminant_list <- function(path = NULL, gene_col = "Gene") {
   if (is.null(path)) {
     warning("No contaminant list supplied - using a small built-in placeholder ",
@@ -29,14 +35,23 @@ load_contaminant_list <- function(path = NULL, gene_col = "Gene") {
   unique(toupper(trimws(tbl[[gene_col]])))
 }
 
+#' Remove contaminant proteins
+#'
 #' Remove rows whose gene symbol matches the contaminant list. Returns the
 #' filtered data frame; prints how many rows were removed.
+#'
+#' @param df Data frame with a gene-symbol column.
+#' @param contaminants Character vector of gene symbols to remove.
+#' @param gene_col Column holding the gene symbols.
+#' @return `df` without the contaminant rows.
 filter_contaminants <- function(df, contaminants, gene_col = "Gene") {
   is_contam <- toupper(df[[gene_col]]) %in% toupper(contaminants)
   message(sum(is_contam), " of ", nrow(df), " proteins removed as contaminants.")
   df[!is_contam, , drop = FALSE]
 }
 
+#' Summarise a CRAPome matrix export per gene
+#'
 #' Load a full CRAPome matrix export (e.g. Datasets/crapome_reprint-apms.org.csv:
 #' one row per gene, a few annotation columns, then one spectral-count column
 #' per control experiment named CC<n>) and summarise it per gene, the way the
@@ -47,6 +62,11 @@ filter_contaminants <- function(df, contaminants, gene_col = "Gene") {
 #' Unlike load_contaminant_list(), this keeps the frequencies rather than
 #' treating every listed gene as a contaminant - almost every expressed
 #' protein appears in some CRAPome control.
+#'
+#' @param path CRAPome matrix export (CSV or TSV).
+#' @param gene_col Column holding the gene symbols.
+#' @param count_pattern Regular expression matching the per-experiment spectral-count columns.
+#' @return A data frame with columns `Gene`, `CRAPome_n_found`, `CRAPome_Freq`, `CRAPome_AvgSC` and `CRAPome_MaxSC`.
 load_crapome <- function(path, gene_col = "geneSymbol", count_pattern = "^CC[0-9]+$") {
   tbl <- if (grepl("\\.tsv$", path)) {
     read.delim(path, stringsAsFactors = FALSE, check.names = FALSE)
@@ -88,10 +108,18 @@ load_crapome <- function(path, gene_col = "geneSymbol", count_pattern = "^CC[0-9
   out
 }
 
+#' Add CRAPome frequencies to a result table
+#'
 #' Join CRAPome summary columns (from load_crapome()) onto a result table by
 #' gene symbol, plus a logical CRAPome_Flag (CRAPome_Freq >= freq_cutoff).
 #' Genes absent from CRAPome get n_found/Freq/SC = 0 and are never flagged.
 #' Any existing CRAPome_* columns are replaced, so re-annotating is safe.
+#'
+#' @param df Result table with a gene-symbol column.
+#' @param crapome Output of [load_crapome()].
+#' @param gene_col Column of `df` holding the gene symbols.
+#' @param freq_cutoff `CRAPome_Flag` is `TRUE` when a gene was found in at least this fraction of CRAPome controls.
+#' @return `df` with `CRAPome_*` columns and a logical `CRAPome_Flag`. No row is removed.
 annotate_crapome <- function(df, crapome, gene_col = "Gene", freq_cutoff = 0.2) {
   df <- df[, !grepl("^CRAPome_", colnames(df)), drop = FALSE]
   idx <- match(toupper(df[[gene_col]]), crapome$Gene)

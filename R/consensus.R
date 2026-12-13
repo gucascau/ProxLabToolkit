@@ -2,6 +2,8 @@ library(dplyr)
 library(purrr)
 library(metap)
 
+#' Join per-method results into one table
+#'
 #' Join every method's result table into one wide table, prefixing each
 #' method's columns with its name (e.g. "Limma_logFC") and keyed by a single
 #' `ID` column (Gene symbol - every run_* wrapper in this toolkit already
@@ -14,6 +16,10 @@ library(metap)
 #' PvalueIntegration.Rmd used inner_join across all methods, which silently
 #' dropped every protein MSstats cannot model - i.e. proteins detected only in
 #' the bait group, often the bait itself and its strongest proximal partners.
+#'
+#' @param results_list Named list of per-method result tables (names become column prefixes).
+#' @param id_col Column holding the gene symbol in every table.
+#' @return A wide data frame keyed by `ID`, with columns `<method>_<column>`.
 join_method_results <- function(results_list, id_col = "Gene") {
   renamed <- imap(results_list, function(df, method_name) {
     # some methods (e.g. DEP's get_results()) keep their own "ID" column
@@ -29,8 +35,14 @@ join_method_results <- function(results_list, id_col = "Gene") {
   reduce(renamed, function(x, y) left_join(x, y, by = "ID"))
 }
 
+#' Largest absolute log2 fold change across methods
+#'
 #' Pick, per protein, the logFC with the largest absolute value among the
 #' given columns (ties/NA/Inf ignored). Ports PvalueIntegration.Rmd lines 126-133.
+#'
+#' @param combined Wide table from [join_method_results()].
+#' @param logfc_cols Columns holding each method's log2 fold change.
+#' @return `combined` with a `max_logFC` column.
 add_max_logfc <- function(combined, logfc_cols) {
   combined %>%
     rowwise() %>%
@@ -42,6 +54,8 @@ add_max_logfc <- function(combined, logfc_cols) {
     ungroup()
 }
 
+#' Combine P values across methods assuming independence
+#'
 #' Combine p-values across methods four ways (Fisher, Tippett, Stouffer, an
 #' empirical permutation test), each BH-adjusted. Ports PvalueIntegration.Rmd
 #' lines 150-221 verbatim (same formulas/seed/n_perm default).
@@ -54,6 +68,12 @@ add_max_logfc <- function(combined, logfc_cols) {
 #' `add_corrected_fisher()` for a correlation-adjusted alternative to
 #' `FinalP_Fisher`, and `add_vote_counts()`/`call_deps_vote()` for an
 #' approach that doesn't assume independence at all.
+#'
+#' @param combined Wide table from [join_method_results()].
+#' @param pvalue_cols Columns holding each method's P value.
+#' @param n_perm Number of permutations for the empirical combination.
+#' @param seed Random seed for the permutations.
+#' @return `combined` with `FinalP_*` and BH-adjusted `FinaladjP_*` columns for the Fisher, Tippett, Stouffer and empirical combinations, sorted by `FinalP_Fisher`.
 add_combined_pvalues <- function(combined, pvalue_cols, n_perm = 100000, seed = 123) {
   pmat <- combined[, pvalue_cols, drop = FALSE]
 
@@ -76,27 +96,29 @@ add_combined_pvalues <- function(combined, pvalue_cols, n_perm = 100000, seed = 
   combined %>% arrange(FinalP_Fisher)
 }
 
+#' Dependence-corrected Fisher combination
+#'
 #' Correlation-corrected Fisher combination. The methods combined here share
 #' the same underlying data, so their p-values are not independent and plain
 #' Fisher (`FinalP_Fisher` above) is anti-conservative. Fisher's statistic
-#' T = sum(-2 log p_m) is instead referred to a scaled chi-square c * chi2_f
+#' `T = sum(-2 log p_m)` is instead referred to a scaled chi-square `c * chi2_f`
 #' whose mean (2k) and variance match those of T under dependence:
-#'   Var(T) = 4k + 2 * sum_{m<l} Cov(X_m, X_l),  X_m = -2 log p_m,
-#'   c = Var(T) / (4k),  f = 8k^2 / Var(T),  p = P(chi2_f >= T / c).
+#' `Var(T) = 4k + 2 * sum_{m<l} Cov(X_m, X_l)`, with `X_m = -2 log p_m`;
+#' `c = Var(T) / (4k)`, `f = 8k^2 / Var(T)`, `p = P(chi2_f >= T / c)`.
 #'
 #' method = "robust" (default): each method's p-values are turned into normal scores u = qnorm(p), which are
 #' standard normal under the null, and the correlation rho of each pair of methods is estimated with the
 #' Gnanadesikan-Kettenring estimator on median/MAD-standardized scores (robust_cor()). Because it uses the bulk of
 #' proteins, strongly enriched true interactors (extreme scores in every method) do not inflate it. The covariance of
 #' -2 log p follows from Kost & McDermott's (2002) cubic, cov = 3.263 rho + 0.710 rho^2 + 0.027 rho^3, which is
-#' defined for exactly this input (correlation of the underlying normal statistics). rho is bounded to [0, max_rho].
+#' defined for exactly this input (correlation of the underlying normal statistics). rho is bounded to \[0, max_rho\].
 #'
 #' method = "brown" (the empirical Brown's method, Poole et al. 2016):
 #' Cov(X_m, X_l) is estimated directly as the sample covariance of the -2 log p
 #' statistics of each pair of methods, across all proteins of this comparison
 #' (pairwise-complete), with Var(X_m) fixed at its null value of 4. A row tested
 #' by only some methods uses the covariances of those methods. Each covariance
-#' is bounded to [0, 4] (between independence and identical tests), so Var(T)
+#' is bounded to \[0, 4\] (between independence and identical tests), so Var(T)
 #' is never below its value under independence and, in the upper tail used for
 #' calling, the corrected p-value is never smaller than plain Fisher's. Including true
 #' interactors in the estimate raises the covariances; in comparisons with many
@@ -107,6 +129,12 @@ add_combined_pvalues <- function(combined, pvalue_cols, n_perm = 100000, seed = 
 #' to the mean Pearson correlation of the -2 log p statistics). The cubic
 #' expects the correlation of the underlying normal statistics, so applied to
 #' -2 log p it under-corrects; kept only to reproduce earlier results.
+#'
+#' @param combined Wide table from [join_method_results()].
+#' @param pvalue_cols Columns holding each method's P value.
+#' @param method Dependence estimate: `"robust"` (default), `"brown"` or `"kost"`; see Details.
+#' @param max_rho Upper bound for the estimated correlation between two methods (`"robust"` only).
+#' @return `combined` with `FinalP_FisherCorrected` and its BH-adjusted `FinaladjP_FisherCorrected`; the covariance used is stored in `attr(, "fisher_correction")`.
 add_corrected_fisher <- function(combined, pvalue_cols, method = c("robust", "brown", "kost"),
                                  max_rho = 0.95) {
   method <- match.arg(method)
@@ -161,6 +189,8 @@ add_corrected_fisher <- function(combined, pvalue_cols, method = c("robust", "br
   combined
 }
 
+#' Count the methods that call each protein
+#'
 #' Vote-counting alternative to p-value combination: per protein, count how
 #' many methods it was testable in (`n_methods_tested`) and how many of
 #' those calls clear that method's own p_cutoff/logfc_cutoff
@@ -168,6 +198,14 @@ add_corrected_fisher <- function(combined, pvalue_cols, method = c("robust", "br
 #' control counts as a hit. Unlike Fisher/Tippett/Stouffer, this makes no
 #' independence assumption about the methods, at the cost of losing a single
 #' interpretable combined p-value/effect size. See `call_deps_vote()`.
+#'
+#' @param combined Wide table from [join_method_results()].
+#' @param logfc_cols Columns holding each method's log2 fold change.
+#' @param pvalue_cols Columns holding each method's P value, in the same order as `logfc_cols`.
+#' @param p_cutoff Unadjusted P-value cut-off for a method to count as a hit.
+#' @param logfc_cutoff Log2 fold-change cut-off for a method to count as a hit.
+#' @param direction Direction of enrichment: `"up"` (enrichment over the control only, the default) or `"both"` (absolute log2 fold change).
+#' @return `combined` with integer columns `n_methods_tested` and `n_methods_hit`.
 add_vote_counts <- function(combined, logfc_cols, pvalue_cols,
                              p_cutoff = 0.05, logfc_cutoff = 0.25,
                              direction = c("up", "both")) {
@@ -184,6 +222,8 @@ add_vote_counts <- function(combined, logfc_cols, pvalue_cols,
   combined
 }
 
+#' Consensus across the intensity-based methods
+#'
 #' Full consensus step: join all methods, pick max_logFC, combine p-values
 #' (plain + correlation-corrected Fisher), and tally per-protein vote counts.
 #' Every run_* wrapper in this toolkit standardizes on logFC/P.Value columns,
@@ -195,6 +235,18 @@ add_vote_counts <- function(combined, logfc_cols, pvalue_cols,
 #' never reach significance and only diluted the combined statistic.
 #' `p_cutoff`/`logfc_cutoff` are only used for the vote-count columns
 #' (n_methods_tested/n_methods_hit) - they don't affect the p-value columns.
+#'
+#' @param results_list Named list of per-method result tables, each with `Gene`, `logFC` and `P.Value` columns.
+#' @param id_col Column holding the gene symbol in every table.
+#' @param logfc_cols Columns of the joined table holding each method's log2 fold change.
+#' @param pvalue_cols Columns of the joined table holding each method's P value.
+#' @param n_perm Number of permutations for the empirical combination.
+#' @param seed Random seed for the permutations.
+#' @param p_cutoff Unadjusted P-value cut-off used for the vote counts.
+#' @param logfc_cutoff Log2 fold-change cut-off used for the vote counts.
+#' @param direction Direction of enrichment: `"up"` (enrichment over the control only, the default) or `"both"` (absolute log2 fold change).
+#' @param correction Dependence correction passed to [add_corrected_fisher()]: `"robust"` (default), `"brown"` or `"kost"`.
+#' @return One row per protein with the per-method columns, `max_logFC`, the combined P values (including `FinalP_FisherCorrected` and `FinaladjP_FisherCorrected`) and the vote counts.
 combine_pvalues <- function(results_list, id_col = "Gene",
                              logfc_cols = paste0(names(results_list), "_logFC"),
                              pvalue_cols = paste0(names(results_list), "_P.Value"),
@@ -209,6 +261,8 @@ combine_pvalues <- function(results_list, id_col = "Gene",
                    p_cutoff = p_cutoff, logfc_cutoff = logfc_cutoff, direction = direction)
 }
 
+#' Call enriched proteins from the consensus table
+#'
 #' Default call: adjusted p <= 0.05 & logFC > 0.25, the convention of other proteomics tools. A more sensitive
 #' setting is p_cutoff = 0.10 (options$dep_p_cutoff / options$intensity_p_cutoff in run_pl_interactome()): on
 #' the project's spike-ins it raised sensitivity from 37% to 46% at more null false calls (15% vs 9% of
@@ -225,6 +279,15 @@ combine_pvalues <- function(results_list, id_col = "Gene",
 #' and vote-counting approaches instead of choosing one. Note n_methods_hit
 #' reflects whatever p_cutoff/logfc_cutoff were passed to combine_pvalues()
 #' (default 0.05/0.25) - pass matching values there if you change them here.
+#'
+#' @param combined Consensus table from [combine_pvalues()].
+#' @param p_col P-value column to threshold; use `"FinaladjP_FisherCorrected"` for the toolkit default.
+#' @param logfc_col Log2 fold-change column to threshold.
+#' @param p_cutoff P-value cut-off.
+#' @param logfc_cutoff Log2 fold-change cut-off.
+#' @param min_methods Optional minimum number of methods that must call the protein (`n_methods_hit`); `NULL` to skip.
+#' @param direction Direction of enrichment: `"up"` (enrichment over the control only, the default) or `"both"` (absolute log2 fold change).
+#' @return The rows of `combined` that pass every criterion.
 call_deps <- function(combined, p_col = "FinalP_Fisher", logfc_col = "max_logFC",
                         p_cutoff = 0.05, logfc_cutoff = 0.25, min_methods = NULL,
                         direction = c("up", "both")) {
@@ -237,24 +300,38 @@ call_deps <- function(combined, p_col = "FinalP_Fisher", logfc_col = "max_logFC"
   out
 }
 
+#' Call enriched proteins by method votes only
+#'
 #' Vote-counting alternative to call_deps(): call a protein a DEP if it
 #' clears its own p_cutoff/logfc_cutoff (already applied by
 #' add_vote_counts()/combine_pvalues() into n_methods_hit) in at least
 #' `min_methods` of the methods that tested it. Doesn't assume the methods
 #' are independent tests, unlike call_deps()'s p-value-combination approach.
+#'
+#' @param combined Consensus table with `n_methods_hit`, from [combine_pvalues()].
+#' @param min_methods Minimum number of methods that must call the protein.
+#' @return The rows of `combined` with `n_methods_hit >= min_methods`.
 call_deps_vote <- function(combined, min_methods = 3) {
   combined %>% filter(n_methods_hit >= min_methods)
 }
 
+#' Log2 fold-change filter
+#'
 #' logFC filter shared by the vote counts, call_deps() and fuse_branches():
 #' "up" keeps enrichment over the control only, "both" uses abs(logFC).
+#'
+#' @noRd
 passes_logfc <- function(lfc, cutoff, direction = "up") {
   if (direction == "up") !is.na(lfc) & lfc > cutoff else !is.na(lfc) & abs(lfc) > cutoff
 }
 
+#' Robust correlation of two vectors
+#'
 #' Robust correlation of two vectors (pairwise-complete): Gnanadesikan-Kettenring estimator with the MAD as scale,
 #' r = (s(x+y)^2 - s(x-y)^2) / (s(x+y)^2 + s(x-y)^2) on median/MAD-standardized x and y. Resistant to a minority of
 #' outlying points (breakdown 50%); returns 0 when fewer than 10 complete pairs or a zero scale.
+#'
+#' @noRd
 robust_cor <- function(x, y) {
   ok <- is.finite(x) & is.finite(y)
   if (sum(ok) < 10) return(0)

@@ -14,8 +14,11 @@ Depends: R (>= 4.3)
 Imports: stats, utils, dplyr, purrr, tidyr, tibble, data.table, readr, limma, DEqMS, ROTS, proDA, DEP, MSstats,
     metap, impute, imputeLCMD, MsCoreUtils
 Suggests: qvalue, knitr, rmarkdown
+VignetteBuilder: knitr
 biocViews: Proteomics, MassSpectrometry, DifferentialExpression, Software
 URL: https://github.com/gucascau/ProxLabToolkit
 BugReports: https://github.com/gucascau/ProxLabToolkit/issues
 Collate: 'load_data.R' 'contaminants.R' 'preprocess.R' 'impute.R' 'dea_matrix_methods.R' 'dea_proda.R'
     'dea_dep_package.R' 'dea_msstats.R' 'consensus.R' 'count_model.R' 'fusion.R' 'run_pipeline.R'
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.1.2

@@ -1,9 +1,15 @@
 library(proDA)
 library(dplyr)
 
+#' Differential enrichment with proDA
+#'
 #' proDA models left-censored missingness directly rather than imputing, so
 #' it takes the log2-only matrix (intens_tran from log2_quantile_normalize) -
 #' NOT quantile-normalized or imputed - and does its own median_normalization.
+#'
+#' @param intens_tran Log2 intensity matrix without imputation (`intens_tran` from [log2_quantile_normalize()]).
+#' @param spec A comparison spec from [comparison_spec()].
+#' @return proDA's `test_diff()` results with standardised `Gene`, `logFC`, `P.Value` and `adj.P.Val` columns.
 run_proda <- function(intens_tran, spec) {
   n1 <- length(spec$group1_cols)
   n2 <- length(spec$group2_cols)

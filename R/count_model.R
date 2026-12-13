@@ -1,7 +1,14 @@
+#' Extract a comparison's spectral-count matrix
+#'
 #' Extract a raw spectral/PSM count matrix (preys x samples) for one
 #' comparison spec. Unlike extract_intensity_matrix(), zero is a real
 #' observation here (a prey genuinely wasn't seen), not a missing value, so
 #' there is no 0->NA step or NA-count filter.
+#'
+#' @param pro_file_update Protein table from [load_fragpipe_protein()].
+#' @param spec A comparison spec from [comparison_spec()].
+#' @param count_type Suffix of the count columns to use, e.g. `"Total.Spectral.Count"`.
+#' @return An integer matrix (genes x samples, bait runs first); missing counts are 0.
 extract_count_matrix <- function(pro_file_update, spec, count_type = "Total.Spectral.Count") {
   sample_cols <- c(spec$group1_cols, spec$group2_cols)
   count_cols <- paste0(sample_cols, ".", count_type)
@@ -16,6 +23,8 @@ extract_count_matrix <- function(pro_file_update, spec, count_type = "Total.Spec
   mat
 }
 
+#' Two-component negative-binomial mixture for spectral counts
+#'
 #' Original, SAINT-*inspired* two-component negative-binomial mixture, fit by
 #' EM jointly across all preys (the core SAINT idea: borrow strength across
 #' the whole dataset to learn what "background" and "true interactor" counts
@@ -39,6 +48,16 @@ extract_count_matrix <- function(pro_file_update, spec, count_type = "Total.Spec
 #' Returns, per prey: P_count (posterior probability of the "true
 #' interactor" component - the SAINT-style confidence score) and a point
 #' log2 fold-change for ranking ties/reporting.
+#'
+#' @param bait_counts Count matrix of the bait runs (genes x runs).
+#' @param control_counts Count matrix of the control runs, same genes.
+#' @param max_iter Maximum number of EM iterations.
+#' @param tol Convergence tolerance on the mixture proportion and fold change.
+#' @param pseudocount Pseudocount added to control counts.
+#' @param min_dispersion Lower bound for both dispersions.
+#' @param pi_init Starting proportion of true interactors.
+#' @param fc1_init Starting fold change of the interactor component.
+#' @return A list with `P_count` (posterior probability of the interactor component), `count_logFC`, the fitted `fc1`, `pi_true`, `phi0`, `phi1` and the number of `iterations`.
 fit_saint_style_mixture <- function(bait_counts, control_counts,
                                       max_iter = 200, tol = 1e-4,
                                       pseudocount = 0.5, min_dispersion = 1e-4,
@@ -103,8 +122,16 @@ fit_saint_style_mixture <- function(bait_counts, control_counts,
        phi0 = phi0, phi1 = phi1, iterations = iter)
 }
 
+#' Spectral-count branch for one comparison
+#'
 #' Orchestrates extract_count_matrix() + fit_saint_style_mixture() for one
 #' comparison spec, returning a standardized (Gene, P_count, count_logFC) table.
+#'
+#' @param pro_file_update Protein table from [load_fragpipe_protein()].
+#' @param spec A comparison spec from [comparison_spec()].
+#' @param count_type Suffix of the count columns to use.
+#' @param ... Further arguments passed to [fit_saint_style_mixture()].
+#' @return A data frame with columns `Gene`, `P_count` and `count_logFC`.
 run_count_branch <- function(pro_file_update, spec, count_type = "Total.Spectral.Count", ...) {
   mat <- extract_count_matrix(pro_file_update, spec, count_type = count_type)
   bait_counts <- mat[, spec$group1_cols, drop = FALSE]

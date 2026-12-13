@@ -1,46 +1,57 @@
 library(imputeLCMD)
 library(impute)
 
+#' Flag proteins missing from an entire group
+#'
 #' TRUE for proteins that are entirely missing in at least one whole
 #' condition group (structural/MNAR, likely below the limit of detection),
 #' as opposed to scattered/random missingness (MAR).
+#'
+#' @param mat Log2 intensity matrix (genes x samples) with missing values.
+#' @param cond Group label of each column of `mat`.
+#' @return A logical vector, one element per row of `mat`.
 classify_mnar <- function(mat, cond) {
   apply(mat, 1, function(x) any(tapply(x, cond, function(y) all(is.na(y)))))
 }
 
-#' Mixed MAR/MNAR imputation: knn for proteins with scattered missingness,
-#' MinProb (imputeLCMD) for proteins missing an entire condition group.
+#' Impute missing intensities
 #'
-#' Deliberately NOT DEP::impute(fun = "mixed", ...): that convenience wrapper
-#' (via MsCoreUtils::impute_mixed -> impute_MinProb) transposes the matrix
-#' before calling imputeLCMD::impute.MinProb() on only the MNAR subset. With a
-#' modest MNAR class size that scrambles the "samples vs features" orientation
-#' MinProb expects, so its quantile/sd reference ends up computed across
-#' proteins-within-a-sample instead of replicates-within-a-protein - verified
-#' against real data to produce unstable, sometimes implausibly high
-#' "low-abundance" draws. Calling imputeLCMD::impute.MinProb() directly on the
-#' full matrix (correct orientation, stable quantile/sd from the whole dynamic
-#' range) avoids that.
+#' Detection-limit-aware imputation. Gaps that most likely reflect a protein
+#' below the detection limit are filled with low values drawn by MinProb
+#' (imputeLCMD); the remaining gaps are treated as missing at random and filled
+#' by k-nearest neighbours (impute).
 #'
-#' `rule` (default "partial_mnar"):
-#'   "mixed"        knn for scattered gaps, MinProb for proteins missing an
-#'                  entire group (the original rule).
-#'   "partial_mnar" as "mixed", plus: when a protein is complete in one group
-#'                  and missing in at least half (but not all) of the other
-#'                  group's runs, that group's gaps are treated as below the
-#'                  detection limit (MinProb) rather than missing at random.
-#'                  knn otherwise fills such gaps from neighbours detected in
-#'                  those runs, which shrinks the fold change of proteins that
-#'                  are consistently present with the bait but only sporadically
-#'                  in controls. On semi-synthetic spike-ins (40 null splits +
-#'                  40 spike-ins) this raised sensitivity at matched error by
-#'                  ~10 % with no change in FDR or null-split calls
-#'                  (Scripts/Benchmark/impute_variants.R, rule "ocmaj"); on all
-#'                  260 null + 260 spike-in splits +6 % sensitivity at matched
-#'                  error and FDR 21.8 -> 19.7 % at the default call. Default
-#'                  since 2026-11-08; use rule = "mixed" to reproduce earlier runs.
+#' @details
+#' Rules (`rule`):
+#' * `"partial_mnar"` (default): MinProb for a protein absent from every run of
+#'   a group, and also for a group's gaps when the protein is detected in every
+#'   run of the other group but missing from at least half (not all) of this
+#'   group's runs. A protein present with the bait in every run but only
+#'   sporadically in the controls is then not pulled towards the control
+#'   intensities of similar proteins, which would shrink its fold change. All
+#'   other gaps by k-nearest neighbours.
+#' * `"mixed"`: MinProb only for proteins absent from every run of a group; all
+#'   other gaps by k-nearest neighbours. Reproduces results from before the
+#'   default changed.
+#' * `"knn"`: every gap by k-nearest neighbours (for benchmarking).
+#' * `"minprob"`: every gap by MinProb (for benchmarking).
+#'
+#' MinProb is applied to the full matrix in its native orientation (runs as
+#' columns), so its reference distribution is each run's intensity
+#' distribution. `DEP::impute(fun = "mixed")` is not used because it transposes
+#' the matrix before calling MinProb on the missing-not-at-random subset, which
+#' computes the reference across proteins instead and gave unstable,
+#' sometimes implausibly high, draws.
+#'
+#' @param mat Normalised log2 intensity matrix (genes x samples) with missing values.
+#' @param cond Group label of each column of `mat`.
+#' @param q Quantile of each run's intensity distribution used by MinProb.
+#' @param tune_sigma Scaling of MinProb's standard deviation.
+#' @param seed Random seed for MinProb.
+#' @param rule Missing-value rule: `"partial_mnar"` (default), `"mixed"`, `"knn"` or `"minprob"`; see Details. `"knn"` and `"minprob"` are provided for benchmarking.
+#' @return The matrix with every missing value imputed.
 impute_mixed <- function(mat, cond, q = 0.01, tune_sigma = 1, seed = 1000000,
-                         rule = c("partial_mnar", "mixed")) {
+                         rule = c("partial_mnar", "mixed", "knn", "minprob")) {
   rule <- match.arg(rule)
   mnar <- classify_mnar(mat, cond)
 
@@ -51,6 +62,8 @@ impute_mixed <- function(mat, cond, q = 0.01, tune_sigma = 1, seed = 1000000,
 
   set.seed(seed)
   mnar_minprob <- imputeLCMD::impute.MinProb(mat, q = q, tune.sigma = tune_sigma)
+  if (rule == "knn") return(mar_knn)
+  if (rule == "minprob") return(mnar_minprob)
 
   out <- mat
   na_idx <- is.na(out)

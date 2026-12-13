@@ -1,0 +1,108 @@
+---
+title: "ProxLabToolkit: output files and columns"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{ProxLabToolkit: output files and columns}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+This page lists the files that `run_pl_interactome()` writes for one comparison and what each column means. For
+most analyses you need only one file, `<name>__DEPs.csv` (the called proteins), or `<name>__FusedInteractomeScore.csv`
+(every protein, for ranking or plotting), and a handful of their columns, marked **key** below.
+
+`<name>` is the `name` given to `comparison_spec()`; all files go to `paths$out_dir`.
+
+## Files
+
+| File | One row per | Contents |
+| --- | --- | --- |
+| `<name>__DEPs.csv` | Called protein | The final calls: proteins passing the default intensity call, plus proteins supported only by spectral counts (`Confidence == "Count_only"`). Sorted by `Fused_Score`. |
+| `<name>__FusedInteractomeScore.csv` | Protein scored by both branches | Every per-method, consensus, count-branch and fused column. Use it to rank all proteins or to apply your own cut-offs. Sorted by `Fused_Score`. |
+| `<name>__FinalCombinedPvalue_IntegratedMethods.csv` | Protein tested by limma | The intensity branch only: per-method and consensus columns, before fusion. |
+| `<name>__normalized_imputed_matrix.csv` | Protein | Log2, quantile-normalised and imputed intensities used by limma, ROTS and DEqMS (column `Gene`, then one column per run). |
+| `<Method>/<name>__<Method>_results.csv` | Protein tested by that method | Each method's own result table (`Limma`, `ROTS`, `DEP`, `proDA`, `DEqMS`, `MSstats`). |
+
+A protein appears in the consensus table if limma could test it, that is, if it passed the missing-value filter
+(`max_na` in `comparison_spec()`). A method that could not test a protein has `NA` in that protein's columns for the
+method and is left out of the protein's consensus.
+
+## Calls: which columns to use
+
+The default call (`<name>__DEPs.csv`) requires all three of:
+
+* `FinaladjP_FisherCorrected` ≤ 0.05,
+* `max_logFC` > 0.25 (enrichment over the control),
+* `n_methods_hit` ≥ 3.
+
+Proteins that miss this call but are strongly supported by spectral counts (`count_posterior` ≥ 0.75) are added with
+`Confidence = "Count_only"`. The cut-offs are set with `options` in `run_pl_interactome()` (`dep_p_cutoff`,
+`dep_logfc_cutoff`, `dep_min_methods`, `count_cutoff`); `call_deps()` re-applies different cut-offs to an existing
+consensus table without re-running the methods.
+
+## Columns
+
+### Identifier
+
+| Column | Meaning |
+| --- | --- |
+| `Gene` (fused table) / `ID` (other tables) | **Key.** Gene symbol; the UniProt entry name when the protein has no gene symbol. |
+
+### Consensus (intensity branch)
+
+| Column | Meaning |
+| --- | --- |
+| `max_logFC` | **Key.** Log2 fold change (bait over control) with the largest absolute value among the methods that tested the protein. |
+| `FinalP_FisherCorrected` | Consensus P value: the methods' P values combined by Fisher's method with a correction for their dependence (`add_corrected_fisher()`). |
+| `FinaladjP_FisherCorrected` | **Key.** Benjamini–Hochberg-adjusted `FinalP_FisherCorrected`; the P value used for calls. |
+| `n_methods_tested` | Number of methods that tested the protein. |
+| `n_methods_hit` | **Key.** Number of methods with unadjusted P ≤ 0.05 and log2 fold change > 0.25. |
+| `FinalP_Fisher`, `FinalP_Stouffer`, `FinalP_Tippett`, `FinalP_empirical` | P values combined assuming independent methods (Fisher, Stouffer, Tippett, permutation). The methods share one dataset, so these are anti-conservative; kept for comparison only. |
+| `FinaladjP_Fisher`, `FinaladjP_Stouffer`, `FinaladjP_Tippett`, `FinaladjP_empirical` | Benjamini–Hochberg-adjusted versions of the above. |
+
+### Count branch and fusion (fused table and DEPs table)
+
+| Column | Meaning |
+| --- | --- |
+| `P_count`, `count_posterior` | Posterior probability that the protein's spectral counts come from the enriched component of the count model (`fit_saint_style_mixture()`); the two columns are identical. |
+| `count_logFC` | Log2 ratio of the protein's summed bait spectral counts to the count expected from its controls. |
+| `intensity_posterior` | 1 − local false-discovery rate of `FinalP_FisherCorrected`: the intensity evidence on a probability scale (`to_posterior()`). |
+| `intensity_pi0`, `intensity_pi0_method` | Estimated proportion of non-enriched proteins used for `intensity_posterior`, and the estimator. |
+| `Fused_Score` | **Key.** Combination of `count_posterior` and `intensity_posterior` (their odds multiplied), between 0 and 1. Use it to rank proteins; it is not a calibrated probability. |
+| `Evidence` | **Key.** `"Both"`, `"Intensity_only"`, `"Count_only"` or `"Neither"`: which branch passes its own cut-off (intensity: the default call above; count: `count_posterior` ≥ 0.75). |
+| `Confidence` (DEPs table only) | **Key.** `"High"` (`Evidence == "Both"`), `"Standard"` (intensity call without count support) or `"Count_only"` (count support only). |
+
+### Quality-control and annotation columns
+
+| Column | Meaning |
+| --- | --- |
+| `min_peptides_per_sample` | Smallest number of quantified peptides for the protein in any run of the comparison; present when `paths$combined_peptide_path` is given. Values of 0–1 flag MaxLFQ intensities resting on very few peptides. Not used for calls. |
+| `CRAPome_n_found`, `CRAPome_Freq`, `CRAPome_AvgSC`, `CRAPome_MaxSC` | Detection in the CRAPome controls (number of control runs, fraction, mean and maximum spectral count); present when a CRAPome file is given. |
+| `CRAPome_Flag` | `TRUE` when `CRAPome_Freq` ≥ `options$crapome_freq_cutoff` (0.2). Annotation only; no protein is removed. |
+
+### Per-method columns
+
+Each method's columns carry the method name as a prefix. Every method has three standardised columns, which are the
+ones the consensus uses:
+
+| Column | Meaning |
+| --- | --- |
+| `<Method>_logFC` | Log2 fold change, bait over control. |
+| `<Method>_P.Value` | Unadjusted P value. |
+| `<Method>_adj.P.Val` (ROTS: `ROTS_adj.pval`) | The method's own Benjamini–Hochberg-adjusted P value or FDR. |
+
+The other columns are the method's native output, kept for reference:
+
+| Prefix | Native columns |
+| --- | --- |
+| `Limma_` | `AveExpr` (mean log2 intensity), `t`, `B` (log-odds of differential abundance). |
+| `ROTS_` | None beyond the standardised columns. |
+| `DEP_` | `<group1>_vs_<group2>_ratio`, `_p.val`, `_p.adj`, `_significant` (named after the group labels), `significant`, and `<group>_centered` (centred mean intensity per group). |
+| `proDA_` | `diff`, `pval`, `adj_pval`, `t_statistic`, `se`, `df`, `avg_abundance`, `n_obs` (observed values), `n_approx`. |
+| `DEqMS_` | `count` (PSM count used as covariate), `sca.t`, `sca.P.Value`, `sca.adj.pval` (DEqMS statistics, copied to the standardised columns), `limma_t`, `limma_P.Value`, `limma_adj.P.Val` (limma statistics before the PSM-count correction), `AveExpr`, `B`, `gene`. |
+| `MSstats_` | `Protein`, `Label`, `log2FC`, `SE`, `Tvalue`, `DF`, `pvalue`, `adj.pvalue`, `issue`, `MissingPercentage`, `ImputationPercentage`. |
+
+DEqMS runs only when `paths$psm_dir` is given, and MSstats only when `paths$msstats_path` is given; without them their
+columns are absent and the consensus uses the remaining methods.

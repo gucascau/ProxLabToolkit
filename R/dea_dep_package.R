@@ -2,6 +2,8 @@ library(DEP)
 library(dplyr)
 library(tibble)
 
+#' Differential enrichment with the DEP package
+#'
 #' Run the DEP package's own native workflow (make_se -> normalize_vsn ->
 #' impute(knn) -> test_diff -> add_rejections -> get_results) on the RAW
 #' (not log2/quantile-normalized) intensity matrix - DEP's vsn normalization
@@ -18,6 +20,11 @@ library(tibble)
 #' default alphabetical factor ordering, not the order groups were supplied
 #' in - so those columns are detected by suffix rather than hard-coded, and
 #' also exposed as standardized logFC/P.Value/adj.P.Val columns.
+#'
+#' @param intens_raw Raw intensity matrix from [extract_intensity_matrix()].
+#' @param spec A comparison spec from [comparison_spec()].
+#' @param imputation_rowmax Maximum fraction of missing values per protein for DEP's kNN imputation.
+#' @return DEP's `get_results()` table with standardised `Gene`, `logFC`, `P.Value` and `adj.P.Val` columns.
 run_dep_package <- function(intens_raw, spec, imputation_rowmax = 0.9) {
   n1 <- length(spec$group1_cols)
   n2 <- length(spec$group2_cols)

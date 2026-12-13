@@ -1,5 +1,7 @@
 library(dplyr)
 
+#' Intensity branch of the pipeline for one comparison
+#'
 #' Run the full proximity-labeling DEP pipeline for one comparison spec:
 #' load FragPipe protein table -> (optional) contaminant filter -> extract
 #' intensity matrix -> log2/quantile normalize -> mixed MAR/MNAR impute ->
@@ -15,7 +17,7 @@ library(dplyr)
 #' adds CRAPome_* background-frequency columns to the consensus/DEPs tables,
 #' see load_crapome()/annotate_crapome()), out_dir (required).
 #' `options`: organism, rots_B/rots_K/rots_seed, impute_seed, impute_rule
-#' ("partial_mnar" (default) or "mixed", see impute_mixed()), contaminants
+#' ("partial_mnar" (default), "mixed", "knn" or "minprob"; see impute_mixed()), contaminants
 #' (a pre-loaded character vector, takes precedence over contaminant_list_path),
 #' dep_p_col/dep_p_cutoff/dep_logfc_cutoff/dep_min_methods (passed straight to
 #' call_deps() for the final DEPs list - see its docs in consensus.R),
@@ -27,6 +29,11 @@ library(dplyr)
 #' <out_dir>/<method>/<name>__<method>_results.csv from an earlier run instead
 #' of running them; the other methods are run as usual. Listing all of them
 #' redoes only the consensus, count branch and fusion.
+#'
+#' @param spec A comparison spec from [comparison_spec()].
+#' @param paths Named list of input and output paths; see Details.
+#' @param options Named list of settings overriding the defaults; see Details.
+#' @return A list with `results` (per-method tables), `combined` (consensus table), `deps` (called proteins), `dat_log_exp` (imputed matrix), `intens_raw` and `protein_table`. Tables are also written to `paths$out_dir`.
 run_pl_dea <- function(spec, paths, options = list()) {
   opts <- modifyList(list(
     organism = "Homo sapiens",
@@ -153,6 +160,8 @@ run_pl_dea <- function(spec, paths, options = list()) {
        intens_raw = intens_raw, protein_table = pro)
 }
 
+#' Run the full ProxLabToolkit pipeline for one comparison
+#'
 #' Full dual-branch interactome pipeline: runs the intensity branch
 #' (run_pl_dea()) and the count branch (run_count_branch(), SAINT-style EM
 #' mixture on spectral counts vs the same matched control) and fuses them
@@ -174,6 +183,27 @@ run_pl_dea <- function(spec, paths, options = list()) {
 #' If a CRAPome is supplied (paths$crapome_path or options$crapome), the
 #' CRAPome_* columns carry through to the fused table and the final DEPs
 #' (flag only - nothing is removed).
+#'
+#' @param spec A comparison spec from [comparison_spec()].
+#' @param paths Named list of input and output paths, as for [run_pl_dea()].
+#' @param options Named list of settings, as for [run_pl_dea()], plus `count_model` (list of arguments for [fit_saint_style_mixture()]), `count_cutoff`, `intensity_p_cutoff` and `intensity_logfc_cutoff` (passed to [fuse_branches()]).
+#' @return The list returned by [run_pl_dea()] plus `count_results` and `fused`; `deps` is replaced by the final calls with `Fused_Score`, `Evidence` and `Confidence`. Writes `<name>__FusedInteractomeScore.csv`, `<name>__DEPs.csv`, `<name>__FinalCombinedPvalue_IntegratedMethods.csv`, `<name>__normalized_imputed_matrix.csv` and one folder per method to `paths$out_dir`.
+#' @examples
+#' \dontrun{
+#' spec <- comparison_spec(
+#'   name = "WT1_vs_Mock",
+#'   group1_name = "WT1", group1_cols = c("WT1_1", "WT1_2", "WT1_3"),
+#'   group2_name = "Mock", group2_cols = c("Mock_1", "Mock_2", "Mock_3"),
+#'   max_na = 3
+#' )
+#' paths <- list(
+#'   combined_protein_path = "fragpipe/combined_protein.csv",
+#'   psm_dir = "fragpipe",
+#'   out_dir = "results/WT1_vs_Mock"
+#' )
+#' res <- run_pl_interactome(spec, paths)
+#' head(res$deps)
+#' }
 run_pl_interactome <- function(spec, paths, options = list()) {
   dea <- run_pl_dea(spec, paths, options)
 

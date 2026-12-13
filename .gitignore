@@ -18,3 +18,7 @@ __pycache__/
 *.pyc
 *.pyo
 .Rproj.user
+
+# ── OS / R session files ──────────────────────────────────────────────────────
+.DS_Store
+.Rhistory

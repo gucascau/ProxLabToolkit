@@ -16,12 +16,21 @@ library(tibble)
   eBayes(fit2)
 }
 
+#' Differential enrichment with limma
+#'
+#' Fits a two-group linear model with empirical-Bayes moderation (limma) to the imputed log2 intensity matrix.
+#'
+#' @param dat_log_exp Imputed log2 intensity matrix from [impute_mixed()].
+#' @param spec A comparison spec from [comparison_spec()].
+#' @return limma's `topTable()` for the bait-versus-control contrast, with a `Gene` column.
 run_limma <- function(dat_log_exp, spec) {
   fit3 <- .fit_limma(dat_log_exp, spec)
   topTable(fit3, coef = 1, adjust = "fdr", number = Inf) %>%
     rownames_to_column("Gene")
 }
 
+#' Differential enrichment with DEqMS
+#'
 #' DEqMS needs a minimum-PSM-count-per-protein covariate (see load_psm_counts()
 #' / min_psm_for_comparison()) as a named vector keyed by Gene, matching
 #' rownames(dat_log_exp). Missing genes get a PSM count of 0 (+1 pseudocount,
@@ -31,6 +40,12 @@ run_limma <- function(dat_log_exp, spec) {
 #' degenerates and DEqMS errors ("missing value where TRUE/FALSE needed"). Fallbacks, in
 #' order: minimum PSM (standard), then median PSM across the comparison's samples
 #' (`fallback_psm_by_gene`); if both fail, returns NULL so the caller skips DEqMS.
+#'
+#' @param dat_log_exp Imputed log2 intensity matrix from [impute_mixed()].
+#' @param spec A comparison spec from [comparison_spec()].
+#' @param min_psm_by_gene Named vector of minimum PSM counts per gene, from [min_psm_for_comparison()].
+#' @param fallback_psm_by_gene Optional named vector of median PSM counts, used if the fit with minimum counts fails.
+#' @return DEqMS results with standardised `logFC`, `P.Value` and `adj.P.Val` columns (DEqMS's moderated statistics) and limma's original statistics as `limma_*`; `NULL` if DEqMS fails.
 run_deqms <- function(dat_log_exp, spec, min_psm_by_gene, fallback_psm_by_gene = NULL) {
   fit3 <- .fit_limma(dat_log_exp, spec)
   fit_with <- function(psm_by_gene) {
@@ -63,6 +78,16 @@ run_deqms <- function(dat_log_exp, spec, min_psm_by_gene, fallback_psm_by_gene =
     mutate(t = sca.t, P.Value = sca.P.Value, adj.P.Val = sca.adj.pval)
 }
 
+#' Differential enrichment with ROTS
+#'
+#' Runs reproducibility-optimized test statistics (ROTS) on the imputed log2 intensity matrix.
+#'
+#' @param dat_log_exp Imputed log2 intensity matrix from [impute_mixed()].
+#' @param spec A comparison spec from [comparison_spec()].
+#' @param B Number of bootstrap and permutation resamplings.
+#' @param K Largest top-list size considered when optimising the statistic.
+#' @param seed Random seed.
+#' @return A data frame with columns `Gene`, `logFC`, `P.Value` and `adj.pval`.
 run_rots <- function(dat_log_exp, spec, B = 10000, K = 500, seed = 1234) {
   n1 <- length(spec$group1_cols)
   n2 <- length(spec$group2_cols)

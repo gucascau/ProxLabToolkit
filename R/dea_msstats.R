@@ -1,12 +1,19 @@
 library(MSstats)
 library(dplyr)
 
+#' Differential enrichment with MSstats
+#'
 #' MSstats works off FragPipe's separate MSstats.csv (feature-level) export,
 #' not combined_protein.csv, and does its own quantification/normalization -
 #' so it's given the raw MSstats table plus the comparison spec directly.
 #' protein_gene_map should be a 2-column data frame (Protein, Gene) - e.g.
 #' `pro_file_update[, c("Protein", "Gene")]` from load_fragpipe_protein() -
 #' used to attach gene symbols to MSstats' raw UniProt-style protein IDs.
+#'
+#' @param msstats_raw Feature-level table from [load_msstats_raw()].
+#' @param spec A comparison spec from [comparison_spec()].
+#' @param protein_gene_map Data frame with columns `Protein` and `Gene`.
+#' @return MSstats' `ComparisonResult` joined to gene symbols, with standardised `logFC`, `P.Value` and `adj.P.Val` columns.
 run_msstats <- function(msstats_raw, spec, protein_gene_map) {
   sample_cols <- c(spec$group1_cols, spec$group2_cols)
   raw <- msstats_raw %>%

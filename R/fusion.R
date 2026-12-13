@@ -1,19 +1,24 @@
 library(dplyr)
 
+#' Posterior probability from P values
+#'
 #' Convert a vector of raw p-values into an empirical-Bayes posterior
 #' probability of "true" (1 - local FDR), putting the intensity branch's
-#' corrected-Fisher p-value onto the same [0,1] probability scale as the count
+#' corrected-Fisher p-value onto the same \[0, 1\] probability scale as the count
 #' branch's P_count, so the two can be combined below:
-#'   pi0 = #{p > 0.5} / (0.5 n), bounded to [1/n, 1]  (Storey, single lambda = 0.5)
-#'   lfdr = qvalue::lfdr(p, pi0)
+#' `pi0 = #{p > 0.5} / (0.5 n)`, bounded to \[1/n, 1\] (Storey, single lambda = 0.5);
+#' `lfdr = qvalue::lfdr(p, pi0)`.
 #' A fixed lambda is used instead of qvalue()'s default smoother over lambda in
-#' [0.05, 0.95]: the corrected-Fisher p-values match the null only in mean and
+#' \[0.05, 0.95\]: the corrected-Fisher p-values match the null only in mean and
 #' variance, so they are sparse near 1, and extrapolating pi0 towards lambda = 1
 #' then badly underestimates it (e.g. pi0 = 0.14 for a spike-in comparison that
 #' is ~98% null); the smoother also fails outright when no p-value reaches 0.95.
 #' Falls back to 1 - BH-adjusted p only if qvalue is unavailable or lfdr()
 #' fails. Non-finite p-values get NA. The estimator used and pi0 are stored in
 #' attr(, "pi0_method") and attr(, "pi0").
+#'
+#' @param pvalues Numeric vector of raw P values.
+#' @return Numeric vector of 1 - local FDR (`NA` for non-finite input), with the estimator and pi0 in `attr(, "pi0_method")` and `attr(, "pi0")`.
 to_posterior <- function(pvalues) {
   post <- rep(NA_real_, length(pvalues))
   ok <- is.finite(pvalues)
@@ -35,13 +40,15 @@ to_posterior <- function(pvalues) {
   post
 }
 
+#' Fuse the intensity and spectral-count branches
+#'
 #' Fuse the count branch (run_count_branch()) and intensity branch
 #' (combine_pvalues()'s output) into one table: a single Fused_Score for
 #' ranking (naive-Bayes / product-of-experts combination of the two
 #' branches' posterior probabilities - odds multiply, assuming the two
 #' measurement modalities are reasonably independent given true-interactor
 #' status, the same independence assumption the intensity consensus already
-#' relies on across its own 7 sub-methods) plus a categorical Evidence tag
+#' relies on across its own six methods) plus a categorical Evidence tag
 #' (Both / Count_only / Intensity_only / Neither) derived from each branch's
 #' own existing threshold, for interpretability.
 #' The intensity posterior is computed from the raw (unadjusted) corrected
@@ -55,6 +62,18 @@ to_posterior <- function(pvalues) {
 #' anti-conservative (see consensus.R), which previously let genes like
 #' KMT2C (significant only by spectral count, not by any individual
 #' intensity method) get mislabeled "Both" off a borderline plain-Fisher p.
+#'
+#' @param count_results Output of [run_count_branch()].
+#' @param intensity_combined Consensus table from [combine_pvalues()].
+#' @param count_cutoff Minimum `count_posterior` for count-branch support.
+#' @param intensity_p_col Adjusted P-value column used for intensity-branch support.
+#' @param intensity_raw_p_col Raw P-value column converted to the intensity posterior.
+#' @param intensity_logfc_col Log2 fold-change column used for intensity-branch support.
+#' @param intensity_p_cutoff Adjusted P-value cut-off for intensity-branch support.
+#' @param intensity_logfc_cutoff Log2 fold-change cut-off for intensity-branch support.
+#' @param intensity_min_methods Minimum number of methods that must call the protein for intensity-branch support; `NULL` to skip.
+#' @param direction Direction of enrichment: `"up"` (enrichment over the control only, the default) or `"both"` (absolute log2 fold change).
+#' @return One row per protein scored by both branches, with `count_posterior`, `intensity_posterior`, `Fused_Score` and `Evidence` (`"Both"`, `"Count_only"`, `"Intensity_only"` or `"Neither"`), sorted by `Fused_Score`.
 fuse_branches <- function(count_results, intensity_combined,
                             count_cutoff = 0.75,
                             intensity_p_col = "FinaladjP_FisherCorrected",

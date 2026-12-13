@@ -661,10 +661,9 @@ p-values being combined are <em>independent</em> tests. Here they mostly
 aren’t - limma/DEqMS/Wilcoxon/ ROTS/DEP/proDA all run on the same (or
 closely related) imputed intensity matrix, so their p-values are
 correlated. Under positive correlation, Fisher’s method in particular is
-anti-conservative (inflated false-positive rate) - this is empirically
-visible in <code>Figs/Figure2_ConsensusValidation.pdf</code> (panel C: a
-QQ-plot showing plain Fisher’s p-values are systematically too small
-relative to a uniform null).</p>
+anti-conservative (inflated false-positive rate): on null comparisons,
+plain Fisher’s p-values are systematically too small relative to a
+uniform null.</p>
 <p>Two corrections are computed alongside the plain combination:</p>
 <ol style="list-style-type: decimal">
 <li><strong>Correlation-corrected Fisher</strong>
@@ -750,9 +749,7 @@ e.g. proteins identified only via non-unique/shared peptides, where
 MaxLFQ’s cross-run ratio estimation is unreliable even though raw
 spectral counts show an unambiguous, highly reproducible enrichment. See
 <code>Examples/example_fused_NegKTSwt_vs_Mock.R</code>
-(<code>run_pl_interactome()</code>) for that dual-branch fusion, and
-<code>Figs/Figure3_DualBranchFusion.pdf</code> for why it matters on
-this exact dataset.</p>
+(<code>run_pl_interactome()</code>) for that dual-branch fusion.</p>
 </div>
 
 
